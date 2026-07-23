@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>A股卡脖子选股器</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+/* ── 全局 ── */
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#0a0e17;--bg2:#111827;--bg3:#1a2235;--bg4:#243049;
+  --border:#2a3a55;--text:#e2e8f0;--text2:#94a3b8;--text3:#64748b;
+  --accent:#3b82f6;--green:#22c55e;--red:#ef4444;--yellow:#eab308;--orange:#f97316;--purple:#a855f7;
+  --radius:10px;
+}
+body{font-family:'Segoe UI','Microsoft YaHei',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+a{color:var(--accent);text-decoration:none}
+
+/* ── 顶栏 ── */
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:16px 28px;background:var(--bg2);border-bottom:1px solid var(--border);
+  position:sticky;top:0;z-index:100;backdrop-filter:blur(12px);
+}
+.topbar h1{font-size:20px;font-weight:700;background:linear-gradient(135deg,var(--accent),var(--purple));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.topbar-right{display:flex;align-items:center;gap:12px}
+.source-select{background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 12px;font-size:13px}
+.btn{padding:8px 20px;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;transition:all .2s}
+.btn-primary{background:var(--accent);color:#fff}.btn-primary:hover{background:#2563eb}
+.btn-primary:disabled{opacity:.5;cursor:not-allowed}
+.status-text{font-size:12px;color:var(--text2);max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ── 布局 ── */
+.layout{display:flex;min-height:calc(100vh - 57px)}
+.sidebar{
+  width:200px;min-width:200px;background:var(--bg2);border-right:1px solid var(--border);
+  padding:16px 0;display:flex;flex-direction:column;gap:2px;
+}
+.nav-item{
+  padding:10px 20px;cursor:pointer;font-size:13px;color:var(--text2);
+  transition:all .15s;border-left:3px solid transparent;display:flex;align-items:center;gap:8px;
+}
+.nav-item:hover{background:var(--bg3);color:var(--text)}
+.nav-item.active{background:var(--bg3);color:var(--accent);border-left-color:var(--accent);font-weight:600}
+.nav-badge{
+  margin-left:auto;background:var(--bg4);color:var(--text3);font-size:11px;
+  padding:1px 7px;border-radius:10px;min-width:20px;text-align:center;
+}
+.nav-badge.hot{background:var(--red);color:#fff}
+
+.main{flex:1;padding:24px;overflow-x:auto}
+
+/* ── 卡片 ── */
+.card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin-bottom:16px}
+.card-title{font-size:15px;font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+.card-title .icon{font-size:18px}
+
+/* ── 统计条 ── */
+.stats{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.stat-card{
+  background:var(--bg3);border:1px solid var(--border);border-radius:8px;
+  padding:14px 18px;min-width:150px;flex:1;
+}
+.stat-label{font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px}
+.stat-value{font-size:26px;font-weight:800;margin-top:4px}
+.stat-sub{font-size:11px;color:var(--text2);margin-top:2px}
+
+/* ── 表格 ── */
+.tbl-wrap{overflow-x:auto;border-radius:8px;border:1px solid var(--border)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:var(--bg3);color:var(--text2);font-weight:600;text-align:left;padding:10px 12px;white-space:nowrap;position:sticky;top:0}
+td{padding:9px 12px;border-top:1px solid var(--border);vertical-align:top}
+tr:hover td{background:var(--bg3)}
+.tag{display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;margin:1px 2px}
+.tag-green{background:#052e16;color:#4ade80}.tag-red{background:#2c0b0e;color:#f87171}
+.tag-yellow{background:#2a2207;color:#facc15}.tag-blue{background:#0c1a3a;color:#60a5fa}
+.tag-purple{background:#1e0a3a;color:#c084fc}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
+.badge-pass{background:#052e16;color:#4ade80}.badge-fail{background:#2c0b0e;color:#f87171}
+.badge-warn{background:#2a2207;color:#facc15}.badge-info{background:#0c1a3a;color:#60a5fa}
+
+/* ── 漏斗 ── */
+.funnel{display:flex;align-items:center;justify-content:center;gap:0;margin:20px 0}
+.funnel-stage{
+  text-align:center;padding:18px 24px;position:relative;
+  clip-path:polygon(0 0,calc(100% - 20px) 0,100% 50%,calc(100% - 20px) 100%,0 100%,20px 50%);
+}
+.funnel-stage:first-child{clip-path:polygon(0 0,100% 0,calc(100% - 20px) 100%,0 100%)}
+.funnel-stage:last-child{clip-path:polygon(20px 0,100% 0,100% 100%,0 100%)}
+.funnel-num{font-size:28px;font-weight:800}.funnel-label{font-size:11px;opacity:.8;margin-top:2px}
+
+/* ── 进度 ── */
+.progress-bar{height:6px;background:var(--bg4);border-radius:3px;overflow:hidden;margin-top:8px}
+.progress-fill{height:100%;border-radius:3px;transition:width .5s;background:linear-gradient(90deg,var(--accent),var(--purple))}
+
+/* ── 证伪路径 ── */
+.path-card{
+  display:inline-flex;align-items:center;gap:6px;padding:6px 12px;
+  border-radius:6px;font-size:12px;margin:3px;border:1px solid var(--border);
+}
+.path-icon{font-size:16px}
+
+/* ── 里程碑时间线 ── */
+.timeline{position:relative;padding-left:24px}
+.timeline::before{content:'';position:absolute;left:8px;top:0;bottom:0;width:2px;background:var(--border)}
+.tl-item{position:relative;margin-bottom:16px;padding-left:16px}
+.tl-dot{
+  position:absolute;left:-20px;top:4px;width:12px;height:12px;border-radius:50%;
+  border:2px solid var(--border);background:var(--bg2);
+}
+.tl-dot.ok{background:var(--green);border-color:var(--green)}
+.tl-dot.warn{background:var(--yellow);border-color:var(--yellow)}
+.tl-dot.breaker{background:var(--red);border-color:var(--red)}
+.tl-head{font-size:13px;font-weight:600}.tl-sub{font-size:11px;color:var(--text2);margin-top:2px}
+
+/* ── 空状态 ── */
+.empty{text-align:center;padding:60px 20px;color:var(--text3)}
+.empty-icon{font-size:48px;margin-bottom:12px}
+.empty-text{font-size:14px}
+
+/* ── 加载动画 ── */
+.spinner{display:inline-block;width:16px;height:16px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── 弹窗 ── */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:200;display:none;align-items:center;justify-content:center}
+.modal-overlay.show{display:flex}
+.modal{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:24px;max-width:700px;width:90%;max-height:80vh;overflow-y:auto}
+.modal-title{font-size:16px;font-weight:700;margin-bottom:16px}
+.modal-close{float:right;cursor:pointer;font-size:20px;color:var(--text3);background:none;border:none}
+
+/* ── 雷达图容器 ── */
+.chart-container{position:relative;max-width:350px;margin:0 auto}
+
+/* ── 响应式 ── */
+@media(max-width:768px){
+  .sidebar{display:none}.layout{flex-direction:column}
+  .stats{flex-direction:column}.funnel{flex-direction:column}
+}
+</style>
+</head>
+<body>
+
+<!-- ── 顶栏 ── -->
+<div class="topbar" style="flex-wrap:wrap;gap:8px">
+  <h1>A股卡脖子选股器</h1>
+  <div class="topbar-right">
+    <span class="status-text" id="statusText" style="max-width:400px">就绪</span>
+    <select class="source-select" id="sourceSelect">
+      <option value="akshare">实时数据 (akshare)</option>
+      <option value="mock">模拟数据 (测试)</option>
+    </select>
+    <button class="btn btn-primary" id="runBtn" onclick="runScreener()">运行筛选</button>
+  </div>
+</div>
+
+<!-- ── 主布局 ── -->
+<div class="layout">
+  <!-- 侧栏 -->
+  <div class="sidebar">
+    <div class="nav-item active" data-tab="overview" onclick="switchTab('overview')">
+      <span>总览</span>
+    </div>
+    <div class="nav-item" data-tab="bom" onclick="switchTab('bom')">
+      <span>BOM全景</span><span class="nav-badge" id="badgeBom">0</span>
+    </div>
+    <div class="nav-item" data-tab="s1" onclick="switchTab('s1')">
+      <span>阶段一·初筛</span><span class="nav-badge" id="badgeS1">-</span>
+    </div>
+    <div class="nav-item" data-tab="s2" onclick="switchTab('s2')">
+      <span>阶段二·复审</span><span class="nav-badge" id="badgeS2">-</span>
+    </div>
+    <div class="nav-item" data-tab="s3" onclick="switchTab('s3')">
+      <span>阶段三·终审</span><span class="nav-badge" id="badgeS3">-</span>
+    </div>
+    <div class="nav-item" data-tab="s4" onclick="switchTab('s4')">
+      <span>阶段四·监控</span><span class="nav-badge" id="badgeS4">-</span>
+    </div>
+  </div>
+
+  <!-- 主内容 -->
+  <div class="main" id="mainContent">
+    <!-- 默认：总览页 -->
+    <div id="tab-overview"></div>
+    <div id="tab-bom" style="display:none"></div>
+    <div id="tab-s1" style="display:none"></div>
+    <div id="tab-s2" style="display:none"></div>
+    <div id="tab-s3" style="display:none"></div>
+    <div id="tab-s4" style="display:none"></div>
+  </div>
+</div>
+
+<!-- ── 详情弹窗 ── -->
+<div class="modal-overlay" id="modalOverlay" onclick="if(event.target===this)closeModal()">
+  <div class="modal" id="modalContent"></div>
+</div>
+
+<script>
+// ── 全局数据 ──
+let DATA = { bom:[], s1:[], s2:[], s3:[], s4:[] };
+let pollTimer = null;
+
+// ── Tab 切换 ──
+function switchTab(name){
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.tab===name));
+  ['overview','bom','s1','s2','s3','s4'].forEach(t=>{
+    const el=document.getElementById('tab-'+t);
+    if(el) el.style.display = t===name?'block':'none';
+  });
+}
+
+// ── 运行筛选 ──
+async function runScreener(){
+  const btn=document.getElementById('runBtn');
+  const src=document.getElementById('sourceSelect').value;
+  btn.disabled=true; btn.textContent='运行中...';
+  try{
+    const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:src})});
+    const j=await r.json();
+    if(!j.ok){alert(j.msg);return;}
+    startPolling();
+  }catch(e){alert('请求失败: '+e);btn.disabled=false;btn.textContent='运行筛选';}
+}
+
+function startPolling(){
+  if(pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(pollStatus, 1500);
+}
+
+async function pollStatus(){
+  try{
+    const r=await fetch('/api/status');
+    const s=await r.json();
+    // 带spinner的进度显示
+    const spinner = s.running ? '<span class="spinner"></span> ' : '';
+    document.getElementById('statusText').innerHTML = spinner + (s.progress||'就绪');
+
+    // 更新badge
+    const c=s.counts;
+    document.getElementById('badgeS1').textContent=c.stage1||'-';
+    document.getElementById('badgeS2').textContent=c.stage2||'-';
+    document.getElementById('badgeS3').textContent=c.stage3||'-';
+    document.getElementById('badgeS4').textContent=c.stage4||'-';
+    document.getElementById('badgeS4').classList.toggle('hot',c.stage4>0);
+
+    // 运行中也刷新当前阶段数据（实时展示）
+    if(s.running && s.stage>=1){
+      try{
+        const d=await fetch('/api/stage1').then(r=>r.json());
+        if(d.length) DATA.s1=d;
+      }catch(e){}
+    }
+
+    if(!s.running){
+      clearInterval(pollTimer); pollTimer=null;
+      document.getElementById('runBtn').disabled=false;
+      document.getElementById('runBtn').textContent='运行筛选';
+      loadAllData();
+    }
+  }catch(e){console.error(e);}
+}
+
+// ── 加载全部数据 ──
+async function loadAllData(){
+  const[bom,s1,s2,s3,s4] = await Promise.all([
+    fetch('/api/bom').then(r=>r.json()),
+    fetch('/api/stage1').then(r=>r.json()),
+    fetch('/api/stage2').then(r=>r.json()),
+    fetch('/api/stage3').then(r=>r.json()),
+    fetch('/api/stage4').then(r=>r.json()),
+  ]);
+  DATA={bom,s1,s2,s3,s4};
+  document.getElementById('badgeBom').textContent=bom.length;
+  renderAll();
+}
+
+// ── 渲染全部 ──
+function renderAll(){
+  renderOverview();
+  renderBom();
+  renderStage1();
+  renderStage2();
+  renderStage3();
+  renderStage4();
+}
+
+// ══════════════════════════════════════════════════════════
+//  总览页
+// ══════════════════════════════════════════════════════════
+function renderOverview(){
+  const s1p=DATA.s1.filter(r=>r.pass).length;
+  const s2p=DATA.s2.filter(r=>r.pass).length;
+  const s3p=DATA.s3.filter(r=>r.pass).length;
+  const s4p=DATA.s4.length;
+  const el=document.getElementById('tab-overview');
+  el.innerHTML=`
+    <div class="card">
+      <div class="card-title"><span class="icon">📊</span>筛选漏斗</div>
+      <div class="funnel">
+        <div class="funnel-stage" style="background:linear-gradient(135deg,#1e3a5f,#1a2235);min-width:140px">
+          <div class="funnel-num">${DATA.s1.length||0}</div><div class="funnel-label">全市场</div>
+        </div>
+        <div class="funnel-stage" style="background:linear-gradient(135deg,#1a3a4f,#162235);min-width:120px">
+          <div class="funnel-num" style="color:#60a5fa">${s1p}</div><div class="funnel-label">阶段一·初筛</div>
+        </div>
+        <div class="funnel-stage" style="background:linear-gradient(135deg,#1a3a3f,#162a35);min-width:100px">
+          <div class="funnel-num" style="color:#22d3ee">${s2p}</div><div class="funnel-label">阶段二·复审</div>
+        </div>
+        <div class="funnel-stage" style="background:linear-gradient(135deg,#2a2a3f,#1a1a35);min-width:80px">
+          <div class="funnel-num" style="color:#a78bfa">${s3p}</div><div class="funnel-label">阶段三·终审</div>
+        </div>
+        <div class="funnel-stage" style="background:linear-gradient(135deg,#052e16,#0a1a10);min-width:80px">
+          <div class="funnel-num" style="color:#4ade80">${s4p}</div><div class="funnel-label">最终标的</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat-card"><div class="stat-label">BOM卡脖子环节</div><div class="stat-value" style="color:#60a5fa">${DATA.bom.filter(r=>r['是否卡脖子']==='✅').length}</div><div class="stat-sub">/ ${DATA.bom.length} 总环节</div></div>
+      <div class="stat-card"><div class="stat-label">初筛通过</div><div class="stat-value" style="color:#22d3ee">${s1p}</div><div class="stat-sub">${DATA.s1.length} 只扫描</div></div>
+      <div class="stat-card"><div class="stat-label">复审通过</div><div class="stat-value" style="color:#a78bfa">${s2p}</div><div class="stat-sub">财务信号验证</div></div>
+      <div class="stat-card"><div class="stat-label">最终标的</div><div class="stat-value" style="color:#4ade80">${s4p}</div><div class="stat-sub">空头证伪通过</div></div>
+    </div>
+
+    ${DATA.s1.length>0?renderFunnelChart(s1p,s2p,s3p,s4p):''}
+
+    ${s1p>0?`
+    <div class="card">
+      <div class="card-title"><span class="icon">✅</span>阶段一·初筛通过（${s1p}只）</div>
+      <div class="tbl-wrap"><table>
+        <tr><th>代码</th><th>名称</th><th>市值(亿)</th><th>板块</th><th>卡脖子评分</th><th>匹配环节</th></tr>
+        ${DATA.s1.filter(r=>r.pass).sort((a,b)=>b.bottleneck_score-a.bottleneck_score).map(r=>`
+          <tr>
+            <td style="font-weight:700;color:var(--accent)">${r.code}</td>
+            <td>${r.name}</td>
+            <td>${r.market_cap}</td>
+            <td><span class="tag tag-blue">${r.board}</span></td>
+            <td style="font-weight:700">${r.bottleneck_score}</td>
+            <td>${r.segments.map(s=>`<span class="tag tag-purple">${s.segment}</span>`).join('')}</td>
+          </tr>
+        `).join('')}
+      </table></div>
+    </div>
+    `:DATA.s1.length>0?'<div class="card"><div class="empty"><div class="empty-icon">😕</div><div class="empty-text">阶段一无通过标的</div></div></div>':''}
+
+    ${s2p>0?`
+    <div class="card">
+      <div class="card-title"><span class="icon">📊</span>阶段二·复审通过（${s2p}只）</div>
+      <div class="tbl-wrap"><table>
+        <tr><th>代码</th><th>名称</th><th>毛利率趋势</th><th>CAPEX爬坡</th><th>在建工程</th><th>定增</th><th>研报数</th><th>评分</th></tr>
+        ${DATA.s2.filter(r=>r.pass).sort((a,b)=>b.score-a.score).map(r=>`
+          <tr>
+            <td style="font-weight:700;color:var(--accent)">${r.code}</td>
+            <td>${r.name}</td>
+            <td>${gmBar(r.gross_margins)}</td>
+            <td>${r.capex_ramp?'<span class="badge badge-pass">✅</span>':'<span class="badge badge-fail">❌</span>'}</td>
+            <td>${r.cip_ramp?'<span class="badge badge-pass">✅</span>':'<span class="badge badge-fail">❌</span>'}</td>
+            <td>${r.placement?'<span class="badge badge-pass">✅</span>':'<span class="badge badge-fail">❌</span>'}</td>
+            <td>${r.report_count}</td>
+            <td style="font-weight:700">${r.score}</td>
+          </tr>
+        `).join('')}
+      </table></div>
+    </div>
+    `:DATA.s2.length>0?'<div class="card"><div class="empty"><div class="empty-icon">😕</div><div class="empty-text">阶段二无通过标的（财务信号不足）</div></div></div>':''}
+
+    ${s3p>0?`
+    <div class="card">
+      <div class="card-title"><span class="icon">🔍</span>阶段三·终审通过（${s3p}只）</div>
+      <div class="tbl-wrap"><table>
+        <tr><th>代码</th><th>名称</th><th>空头评分</th><th>客户集中度</th><th>证伪路径</th></tr>
+        ${DATA.s3.filter(r=>r.pass).map(r=>`
+          <tr>
+            <td style="font-weight:700;color:var(--accent)">${r.code}</td>
+            <td>${r.name}</td>
+            <td style="font-weight:700;color:${r.bearish_score>50?'var(--red)':'var(--green)'}">${r.bearish_score}</td>
+            <td>${r.cust_concentration}%</td>
+            <td>${r.paths.map(p=>`<span class="tag ${p.conclusion==='通过'?'tag-green':'tag-yellow'}">${p.name}</span>`).join('')}</td>
+          </tr>
+        `).join('')}
+      </table></div>
+    </div>
+    `:DATA.s3.length>0?'<div class="card"><div class="empty"><div class="empty-icon">🚨</div><div class="empty-text">阶段三全部被证伪（空头路径存在风险）</div></div></div>':''}
+
+    ${s4p>0?`
+    <div class="card">
+      <div class="card-title"><span class="icon">🏆</span>最终入选标的（${s4p}只）</div>
+      <div class="tbl-wrap"><table>
+        <tr><th>代码</th><th>名称</th><th>状态</th><th>里程碑</th><th>关键假设</th></tr>
+        ${DATA.s4.map(c=>`
+          <tr style="cursor:pointer" onclick="switchTab('s4')">
+            <td style="font-weight:700;color:var(--accent)">${c.code}</td>
+            <td>${c.name}</td>
+            <td>${statusBadge(c.status)}</td>
+            <td>${c.milestones.length} 个</td>
+            <td style="font-size:12px;color:var(--text2)">${c.assumptions[0]||'-'}</td>
+          </tr>
+        `).join('')}
+      </table></div>
+    </div>
+    `:''}
+
+    ${DATA.s1.length===0?'<div class="card"><div class="empty"><div class="empty-icon">🎯</div><div class="empty-text">点击右上角"运行筛选"开始</div></div></div>':''}
+  `;
+}
+
+function renderFunnelChart(s1,s2,s3,s4){
+  return `<div class="card"><div class="card-title"><span class="icon">📈</span>漏斗转化率</div><div class="chart-container" style="max-width:500px"><canvas id="funnelChart"></canvas></div></div>
+  <script>
+  setTimeout(()=>{
+    const ctx=document.getElementById('funnelChart');
+    if(!ctx)return;
+    new Chart(ctx,{type:'bar',data:{
+      labels:['阶段一·初筛','阶段二·复审','阶段三·终审','最终标的'],
+      datasets:[{data:[${s1},${s2},${s3},${s4}],
+        backgroundColor:['#3b82f6','#22d3ee','#a78bfa','#4ade80'],
+        borderRadius:6,borderSkipped:false}]
+    },options:{indexAxis:'y',responsive:true,plugins:{legend:{display:false}},
+      scales:{x:{grid:{color:'#1a2235'},ticks:{color:'#94a3b8'}},y:{grid:{display:false},ticks:{color:'#e2e8f0'}}}}});
+  },100);
+  <\/script>`;
+}
+
+// ══════════════════════════════════════════════════════════
+//  BOM全景
+// ══════════════════════════════════════════════════════════
+function renderBom(){
+  const el=document.getElementById('tab-bom');
+  if(!DATA.bom.length){el.innerHTML=emptyState('BOM数据未加载');return;}
+  const sectors=[...new Set(DATA.bom.map(r=>r['赛道']))];
+  el.innerHTML=`
+    <div class="card">
+      <div class="card-title"><span class="icon">🔬</span>BOM卡脖子环节全景（${DATA.bom.length}个环节）</div>
+      <p style="font-size:12px;color:var(--text2);margin-bottom:14px">
+        筛选条件：国产化率 &lt;20% · 成本占比 &lt;5% · 扩产周期 ≥18月
+      </p>
+      <div class="tbl-wrap"><table>
+        <tr><th>赛道</th><th>环节</th><th>国产化率</th><th>成本占比</th><th>扩产周期</th><th>垄断程度</th><th>龙头企业</th><th>卡脖子</th><th>评分</th></tr>
+        ${DATA.bom.map(r=>`
+          <tr>
+            <td><span class="tag tag-blue">${r['赛道']}</span></td>
+            <td style="font-weight:600">${r['环节']}</td>
+            <td>${r['国产化率']}</td>
+            <td>${r['成本占比']}</td>
+            <td>${r['扩产周期']}</td>
+            <td>${monopolyTag(r['垄断程度'])}</td>
+            <td>${r['龙头企业']}</td>
+            <td>${r['是否卡脖子']==='✅'?'<span class="badge badge-pass">✅ 是</span>':'<span class="badge badge-fail">否</span>'}</td>
+            <td style="font-weight:700;color:${r['是否卡脖子']==='✅'?'var(--accent)':'var(--text3)'}">${r['卡脖子评分']}</td>
+          </tr>
+        `).join('')}
+      </table></div>
+    </div>
+    ${renderBomChart()}
+  `;
+}
+
+function renderBomChart(){
+  const bottleneck=DATA.bom.filter(r=>r['是否卡脖子']==='✅');
+  if(!bottleneck.length)return '';
+  return `<div class="card"><div class="card-title"><span class="icon">📊</span>卡脖子评分分布</div><div style="max-width:600px"><canvas id="bomChart"></canvas></div></div>
+  <script>setTimeout(()=>{
+    const ctx=document.getElementById('bomChart');if(!ctx)return;
+    new Chart(ctx,{type:'bar',data:{
+      labels:${JSON.stringify(bottleneck.map(r=>r['环节']))},
+      datasets:[{label:'卡脖子评分',data:${JSON.stringify(bottleneck.map(r=>typeof r['卡脖子评分']==='number'?r['卡脖子评分']:0))},
+        backgroundColor:'rgba(59,130,246,0.7)',borderRadius:4}]
+    },options:{responsive:true,plugins:{legend:{display:false}},
+      scales:{x:{ticks:{color:'#94a3b8',maxRotation:45}},y:{grid:{color:'#1a2235'},ticks:{color:'#94a3b8'}}}}});
+  },100);<\/script>`;
+}
+
+// ══════════════════════════════════════════════════════════
+//  阶段一
+// ══════════════════════════════════════════════════════════
+function renderStage1(){
+  const el=document.getElementById('tab-s1');
+  if(!DATA.s1.length){el.innerHTML=emptyState('阶段一未运行');return;}
+  const passed=DATA.s1.filter(r=>r.pass);
+  const failed=DATA.s1.filter(r=>!r.pass);
+  el.innerHTML=`
+    <div class="stats">
+      <div class="stat-card"><div class="stat-label">扫描总量</div><div class="stat-value">${DATA.s1.length}</div></div>
+      <div class="stat-card"><div class="stat-label">通过</div><div class="stat-value" style="color:var(--green)">${passed.length}</div></div>
+      <div class="stat-card"><div class="stat-label">淘汰</div><div class="stat-value" style="color:var(--red)">${failed.length}</div></div>
+      <div class="stat-card"><div class="stat-label">通过率</div><div class="stat-value">${DATA.s1.length?(passed.length/DATA.s1.length*100).toFixed(1):0}%</div></div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span class="icon">✅</span>通过初筛标的（${passed.length}只）</div>
+      <div class="tbl-wrap"><table>
+        <tr><th>代码</th><th>名称</th><th>市值(亿)</th><th>板块</th><th>卡脖子评分</th><th>匹配环节</th><th>标签</th><th>详情</th></tr>
+        ${passed.sort((a,b)=>b.bottleneck_score-a.bottleneck_score).map(r=>`
+          <tr>
+            <td style="font-weight:700;color:var(--accent)">${r.code}</td>
+            <td>${r.name}</td>
+            <td>${r.market_cap}</td>
+            <td><span class="tag tag-blue">${r.board}</span></td>
+            <td style="font-weight:700;font-size:16px">${r.bottleneck_score}</td>
+            <td>${r.segments.map(s=>`<span class="tag tag-purple">${s.segment}</span>`).join('')}</td>
+            <td>${r.tags.map(t=>`<span class="tag tag-green">${t}</span>`).join('')}</td>
+            <td><button class="btn" style="padding:4px 10px;font-size:11px" onclick='showDetail(${JSON.stringify(r)})'>查看</button></td>
+          </tr>
+        `).join('')}
+      </table></div>
+    </div>
+    ${failed.length?`<div class="card">
+      <div class="card-title"><span class="icon">❌</span>淘汰样本（前10）</div>
+      <div class="tbl-wrap"><table>
+        <tr><th>代码</th><th>名称</th><th>淘汰原因</th></tr>
+        ${failed.slice(0,10).map(r=>`<tr><td>${r.code}</td><td>${r.name}</td><td style="color:var(--red);font-size:12px">${r.reject.join('; ')}</td></tr>`).join('')}
+      </table></div>
+    </div>`:''}
+  `;
+}
+
+// ══════════════════════════════════════════════════════════
+//  阶段二
+// ══════════════════════════════════════════════════════════
+function renderStage2(){
+  const el=document.getElementById('tab-s2');
+  if(!DATA.s2.length){el.innerHTML=emptyState('阶段二未运行');return;}
+  const passed=DATA.s2.filter(r=>r.pass);
+  const failed=DATA.s2.filter(r=>!r.pass);
+  el.innerHTML=`
+    <div class="stats">
+      <div class="stat-card"><div class="stat-label">复审输入</div><div class="stat-value">${DATA.s2.length}</div></div>
+      <div class="stat-card"><div class="stat-label">通过</div><div class="stat-value" style="color:var(--green)">${passed.length}</div></div>
+      <div class="stat-card"><div class="stat-label">淘汰</div><div class="stat-value" style="color:var(--red)">${failed.length}</div></div>
+      <div class="stat-card"><div class="stat-label">通过率</div><div class="stat-value">${DATA.s2.length?(passed.length/DATA.s2.length*100).toFixed(0):0}%</div></div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span class="icon">📊</span>全部复审标的明细（${DATA.s2.length}只）</div>
+      <div class="tbl-wrap"><table>
+        <tr><th>代码</th><th>名称</th><th>毛利率趋势</th><th>CAPEX爬坡</th><th>在建工程</th><th>定增</th><th>研报数</th><th>评分</th><th>结论</th><th>淘汰原因</th></tr>
+        ${DATA.s2.sort((a,b)=>b.score-a.score).map(r=>`
+          <tr style="${r.pass?'':'opacity:0.7'}">
+            <td style="font-weight:700;color:var(--accent)">${r.code}</td>
+            <td>${r.name}</td>
+            <td>${gmBar(r.gross_margins)}</td>
+            <td>${r.capex_ramp?'<span class="badge badge-pass">✅</span>':'<span class="badge badge-fail">❌</span>'}</td>
+            <td>${r.cip_ramp?'<span class="badge badge-pass">✅</span>':'<span class="badge badge-fail">❌</span>'}</td>
+            <td>${r.placement?'<span class="badge badge-pass">✅</span>':'<span class="badge badge-fail">❌</span>'}</td>
+            <td>${r.report_count}</td>
+            <td style="font-weight:700">${r.score}</td>
+            <td>${r.pass?'<span class="badge badge-pass">✅ 通过</span>':'<span class="badge badge-fail">❌</span>'}</td>
+            <td style="font-size:11px;color:var(--red)">${r.reject.join('; ')}</td>
+          </tr>
+        `).join('')}
+      </table></div>
+    </div>
+  `;
+}
+
+function renderRejectChart(failed){
+  const reasons={};
+  failed.forEach(r=>r.reject.forEach(rj=>{reasons[rj]=(reasons[rj]||0)+1;}));
+  const sorted=Object.entries(reasons).sort((a,b)=>b[1]-a[1]);
+  return `<div style="max-width:600px"><canvas id="rejectChart"></canvas></div>
+  <script>setTimeout(()=>{
+    const ctx=document.getElementById('rejectChart');if(!ctx)return;
+    new Chart(ctx,{type:'bar',data:{
+      labels:${JSON.stringify(sorted.map(r=>r[0].substring(0,20)))},
+      datasets:[{data:${JSON.stringify(sorted.map(r=>r[1]))},
+        backgroundColor:'rgba(239,68,68,0.6)',borderRadius:4}]
+    },options:{indexAxis:'y',responsive:true,plugins:{legend:{display:false}},
+      scales:{x:{grid:{color:'#1a2235'},ticks:{color:'#94a3b8'}},y:{grid:{display:false},ticks:{color:'#e2e8f0',font:{size:11}}}}}});
+  },100);<\/script>`;
+}
+
+// ══════════════════════════════════════════════════════════
+//  阶段三
+// ══════════════════════════════════════════════════════════
+function renderStage3(){
+  const el=document.getElementById('tab-s3');
+  if(!DATA.s3.length){el.innerHTML=emptyState('阶段三未运行');return;}
+  const passed=DATA.s3.filter(r=>r.pass);
+  const flagged=DATA.s3.filter(r=>!r.pass);
+  el.innerHTML=`
+    <div class="stats">
+      <div class="stat-card"><div class="stat-label">终审输入</div><div class="stat-value">${DATA.s3.length}</div></div>
+      <div class="stat-card"><div class="stat-label">通过</div><div class="stat-value" style="color:var(--green)">${passed.length}</div></div>
+      <div class="stat-card"><div class="stat-label">回避</div><div class="stat-value" style="color:var(--red)">${flagged.length}</div></div>
+    </div>
+    ${DATA.s3.map(r=>`
+      <div class="card" style="border-left:3px solid ${r.pass?'var(--green)':'var(--red)'}">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+          <div>
+            <span style="font-size:18px;font-weight:800;color:var(--accent)">${r.code}</span>
+            <span style="font-size:15px;font-weight:600;margin-left:8px">${r.name}</span>
+            ${r.pass?'<span class="badge badge-pass" style="margin-left:10px">✅ 通过</span>':'<span class="badge badge-fail" style="margin-left:10px">🚨 回避</span>'}
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:11px;color:var(--text3)">空头评分</div>
+            <div style="font-size:22px;font-weight:800;color:${r.bearish_score>50?'var(--red)':r.bearish_score>25?'var(--yellow)':'var(--green)'}">${r.bearish_score}</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:16px;margin-bottom:12px;font-size:12px;color:var(--text2)">
+          <span>客户集中度: <b style="color:${r.cust_concentration>40?'var(--red)':'var(--text)'}">${r.cust_concentration}%</b></span>
+          <span>最大客户: ${r.top_customer} (${r.top_cust_risk}风险)</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          ${r.paths.map(p=>`
+            <div class="path-card" style="border-color:${p.conclusion==='证伪'?'var(--red)':p.conclusion==='存疑'?'var(--yellow)':'var(--green)'}">
+              <span class="path-icon">${p.conclusion==='证伪'?'❌':p.conclusion==='存疑'?'⚠️':'✅'}</span>
+              <span style="font-weight:600">${p.name}</span>
+              <span style="color:var(--text3);font-size:11px">${p.conclusion}</span>
+            </div>
+          `).join('')}
+        </div>
+        ${r.risk_summary?`<div style="margin-top:10px;padding:8px 12px;background:var(--bg3);border-radius:6px;font-size:12px;color:var(--text2)">${r.risk_summary}</div>`:''}
+      </div>
+    `).join('')}
+  `;
+}
+
+// ══════════════════════════════════════════════════════════
+//  阶段四
+// ══════════════════════════════════════════════════════════
+function renderStage4(){
+  const el=document.getElementById('tab-s4');
+  if(!DATA.s4.length){el.innerHTML=emptyState('阶段四无监控标的');return;}
+  const normal=DATA.s4.filter(c=>c.status==='正常').length;
+  const warn=DATA.s4.filter(c=>c.status==='预警').length;
+  const brk=DATA.s4.filter(c=>c.status==='熔断').length;
+  el.innerHTML=`
+    <div class="stats">
+      <div class="stat-card"><div class="stat-label">监控标的</div><div class="stat-value">${DATA.s4.length}</div></div>
+      <div class="stat-card"><div class="stat-label">正常</div><div class="stat-value" style="color:var(--green)">${normal}</div></div>
+      <div class="stat-card"><div class="stat-label">预警</div><div class="stat-value" style="color:var(--yellow)">${warn}</div></div>
+      <div class="stat-card"><div class="stat-label">熔断</div><div class="stat-value" style="color:var(--red)">${brk}</div></div>
+    </div>
+    ${DATA.s4.map(c=>`
+      <div class="card" style="border-left:3px solid ${c.status==='熔断'?'var(--red)':c.status==='预警'?'var(--yellow)':'var(--green)'}">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+          <div>
+            <span style="font-size:18px;font-weight:800;color:var(--accent)">${c.code}</span>
+            <span style="font-size:15px;font-weight:600;margin-left:8px">${c.name}</span>
+            ${statusBadge(c.status)}
+            <span style="font-size:12px;color:var(--text2);margin-left:10px">仓位建议: ${c.position}%</span>
+          </div>
+          ${c.breaker?`<span class="badge badge-fail">🚨 ${c.breaker_reason}</span>`:''}
+        </div>
+
+        <div style="display:flex;gap:24px;flex-wrap:wrap">
+          <div style="flex:1;min-width:300px">
+            <div style="font-size:13px;font-weight:600;margin-bottom:8px">里程碑时间线</div>
+            <div class="timeline">
+              ${c.milestones.map(m=>`
+                <div class="tl-item">
+                  <div class="tl-dot ${m.risk==='熔断'?'breaker':m.risk==='预警'?'warn':'ok'}"></div>
+                  <div class="tl-head">${m.desc}</div>
+                  <div class="tl-sub">
+                    最晚: ${m.deadline} · 剩余 <b style="color:${m.days_left<0?'var(--red)':m.days_left<15?'var(--yellow)':'var(--text)'}">${m.days_left}天</b>
+                    · ${statusBadge(m.status)}
+                    ${m.notes?'<br>'+m.notes:''}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          <div style="min-width:200px">
+            <div style="font-size:13px;font-weight:600;margin-bottom:8px">关键假设</div>
+            ${c.assumptions.map(a=>`<div style="font-size:12px;color:var(--text2);padding:4px 0;border-bottom:1px solid var(--border)">• ${a}</div>`).join('')}
+          </div>
+        </div>
+      </div>
+    `).join('')}
+  `;
+}
+
+// ══════════════════════════════════════════════════════════
+//  工具函数
+// ══════════════════════════════════════════════════════════
+function emptyState(text){
+  return `<div class="card"><div class="empty"><div class="empty-icon">📭</div><div class="empty-text">${text}</div></div></div>`;
+}
+function statusBadge(s){
+  const m={'正常':'badge-pass','预警':'badge-warn','熔断':'badge-fail','待确认':'badge-info','已确认':'badge-pass','逾期未确认':'badge-fail','临近时限':'badge-warn'};
+  return `<span class="badge ${m[s]||'badge-info'}">${s}</span>`;
+}
+function monopolyTag(m){
+  const c={'极高':'tag-red','高':'tag-yellow','中高':'tag-blue','中':'tag-green'};
+  return `<span class="tag ${c[m]||'tag-blue'}">${m}</span>`;
+}
+function gmBar(margins){
+  if(!margins||margins.length<2)return '-';
+  const first=margins[0],last=margins[margins.length-1];
+  const up=last>first;
+  return `<span style="color:${up?'var(--green)':'var(--red)'}">${first.toFixed(1)}→${last.toFixed(1)}%</span> ${up?'↑':'↓'}`;
+}
+function showDetail(r){
+  const m=document.getElementById('modalOverlay');
+  const c=document.getElementById('modalContent');
+  c.innerHTML=`
+    <button class="modal-close" onclick="closeModal()">&times;</button>
+    <div class="modal-title">${r.code} ${r.name} — 阶段一详情</div>
+    <div class="stats" style="margin-bottom:14px">
+      <div class="stat-card"><div class="stat-label">市值</div><div class="stat-value">${r.market_cap}亿</div></div>
+      <div class="stat-card"><div class="stat-label">板块</div><div class="stat-value">${r.board}</div></div>
+      <div class="stat-card"><div class="stat-label">卡脖子评分</div><div class="stat-value">${r.bottleneck_score}</div></div>
+    </div>
+    <div style="font-size:13px;font-weight:600;margin-bottom:8px">匹配环节</div>
+    ${r.segments.map(s=>`<div class="card" style="padding:12px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between"><span style="font-weight:700">${s.sector} · ${s.segment}</span><span class="tag tag-purple">评分 ${s.score}</span></div>
+      <div style="font-size:12px;color:var(--text2);margin-top:6px">国产化率 ${(s.loc_rate*100).toFixed(0)}% · 成本占比 ${(s.cost_ratio*100).toFixed(1)}% · 扩产周期 ${s.expansion}月 · 垄断 ${s.monopoly} · 龙头 ${s.leader}</div>
+    </div>`).join('')}
+    <div style="font-size:13px;font-weight:600;margin:12px 0 8px">标签</div>
+    ${r.tags.map(t=>`<span class="tag tag-green">${t}</span>`).join(' ')}
+  `;
+  m.classList.add('show');
+}
+function closeModal(){document.getElementById('modalOverlay').classList.remove('show');}
+
+// ── 页面加载 ──
+document.addEventListener('DOMContentLoaded',()=>{
+  renderOverview();
+  // 尝试加载已有数据
+  loadAllData().catch(()=>{});
+});
+</script>
+</body>
+</html>

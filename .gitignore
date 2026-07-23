@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+
+# 虚拟环境
+venv/
+.venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 输出文件（可选，如果你想保留示例输出可以去掉这行）
+output/*.xlsx
+output/*.csv
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 日志
+*.log
